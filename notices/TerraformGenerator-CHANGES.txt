@@ -1,3 +1,3 @@
 TerraformGenerator 29.0.0 by Hex_27 (Apache License 2.0)
 https://github.com/Hex27/TerraformGenerator
-The installer adapts a local copy. It updates legacy Bukkit API references, routes random calls through the current decoration origin, skips two live-world event listeners and resolves schematics against the local engine. See terraform/src/compat/java/PreparePlugin.java.
+The installer adapts a local copy. It updates legacy Bukkit API references, routes random calls through the current decoration origin, selects the terrain height lookup used for live generation, skips two live-world event listeners and resolves schematics against the local engine. See terraform/src/compat/java/PreparePlugin.java.

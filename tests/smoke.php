@@ -92,6 +92,9 @@ foreach([["nether", 331, 58, 59], ["end", 1109, 68, 8], ["overworld", 287, -19, 
 }
 
 if(in_array("--terraform", $argv, true)){
+	// A cold cache and lazy tree initialization used to change the first decoration pass.
+	$first = erodia_worldgen_chunk("terraform", SEED, true, 0, 0);
+	check($first === erodia_worldgen_chunk("terraform", SEED, true, 0, 0), "terraform changed after warming up");
 	$file = ini_get("worldgen.terraform_dir") . "/mappings.tsv";
 	check(is_file($file), "set worldgen.terraform_dir: $file not found");
 	$tsv = file_get_contents($file);

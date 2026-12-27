@@ -24,6 +24,7 @@ import org.terraform.main.TLogger;
 import org.terraform.main.TerraformGeneratorPlugin;
 import org.terraform.main.config.TConfig;
 import org.terraform.structure.StructureRegistry;
+import org.terraform.tree.FractalTypes;
 import org.terraform.utils.BlockUtils;
 import org.terraform.utils.GenUtils;
 import org.terraform.utils.datastructs.ConcurrentLRUCache;
@@ -119,6 +120,9 @@ public final class TerraformEngine {
         });
         TerraformGenerator.updateSeaLevelFromConfig();
         StructureRegistry.init();
+        // Leaf templates construct random sources on first use. Initialize them
+        // before any chunk starts consuming its own decoration stream.
+        FractalTypes.Tree.values();
         populator = new TerraformPopulator();
     }
 

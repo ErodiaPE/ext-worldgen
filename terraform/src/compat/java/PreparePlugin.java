@@ -40,7 +40,19 @@ public final class PreparePlugin {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] errors) {
                 var out = super.visitMethod(access, name, descriptor, signature, errors);
+                boolean groundLookup = reader.getClassName().equals("org/terraform/utils/GenUtils") && name.equals("getHighestGround");
                 return new MethodVisitor(Opcodes.ASM9, out) {
+                    @Override
+                    public void visitTypeInsn(int opcode, String type) {
+                        // Use the same height lookup as the live LimitedRegion path. Its
+                        // post-generation cache refers to a different copy of the terrain.
+                        if (groundLookup && opcode == Opcodes.INSTANCEOF
+                            && type.equals("org/terraform/coregen/populatordata/PopulatorDataSpigotAPI")) {
+                            type = "erodia/worldgen/TerrainRegion";
+                        }
+                        super.visitTypeInsn(opcode, type);
+                    }
+
                     @Override
                     public void visitFieldInsn(int opcode, String owner, String name, String desc) {
                         if (opcode == Opcodes.GETSTATIC && owner.equals("org/terraform/utils/GenUtils")

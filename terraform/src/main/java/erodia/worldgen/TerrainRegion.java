@@ -16,7 +16,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 
 /** In-memory, blocks-only region of 5x5 chunks. Not thread-safe. */
-final class TerrainRegion extends PopulatorDataAbstract {
+public final class TerrainRegion extends PopulatorDataAbstract {
     private static final int RADIUS = 2;
     private static final int SIZE = RADIUS * 2 + 1;
     private static final int MIN_Y = -64;
