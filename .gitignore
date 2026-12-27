@@ -1,0 +1,10 @@
+/mappings.tsv
+/terraform/.gradle/
+/terraform/build/
+/extension/registry/
+/build/
+
+/PocketMine-MP/
+/TerraformGenerator.jar
+/terraform/TerraformGenerator.jar
+/dist/

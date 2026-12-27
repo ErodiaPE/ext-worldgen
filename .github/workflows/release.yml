@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: worldgen-*
+      - name: Package tested builds and license notices
+        run: |
+          set -eu
+          [[ "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fq "\"$GITHUB_REF_NAME\", STANDARD_MODULE_PROPERTIES" php/worldgen.c
+          mkdir dist
+          for package in artifacts/worldgen-*; do
+            name=$(basename "$package")
+            cp -R notices LICENSE README.md "$package/"
+            (cd "$package" && zip -q -r "../../dist/$name-$GITHUB_REF_NAME.zip" .)
+          done
+          test "$(find dist -name '*.zip' | wc -l)" -eq 7
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --title "ext-worldgen $GITHUB_REF_NAME" --notes-file CHANGELOG.md

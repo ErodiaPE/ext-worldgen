@@ -1,0 +1,112 @@
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+/** Apply Bukkit API renames normally handled by the Paper plugin loader. */
+public final class PreparePlugin {
+    public static void main(String[] args) throws IOException {
+        var path = Path.of(args[1]);
+        Files.createDirectories(path.getParent());
+        try (var in = new ZipInputStream(Files.newInputStream(Path.of(args[0])));
+             var out = new ZipOutputStream(Files.newOutputStream(path))) {
+            for (ZipEntry entry; (entry = in.getNextEntry()) != null;) {
+                String name = entry.getName();
+                var result = new ZipEntry(name);
+                result.setTime(entry.getTime());
+                out.putNextEntry(result);
+                if (name.startsWith("org/terraform/") && name.endsWith(".class")) {
+                    out.write(convert(in.readAllBytes()));
+                } else {
+                    in.transferTo(out);
+                }
+                out.closeEntry();
+            }
+        }
+    }
+
+    private static byte[] convert(byte[] bytes) {
+        ClassReader reader = new ClassReader(bytes);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] errors) {
+                var out = super.visitMethod(access, name, descriptor, signature, errors);
+                return new MethodVisitor(Opcodes.ASM9, out) {
+                    @Override
+                    public void visitFieldInsn(int opcode, String owner, String name, String desc) {
+                        if (opcode == Opcodes.GETSTATIC && owner.equals("org/terraform/utils/GenUtils")
+                            && name.equals("RANDOMIZER") && desc.equals("Ljava/util/Random;")) {
+                            super.visitFieldInsn(opcode, "erodia/worldgen/TerrainRandom", "current", desc);
+                            return;
+                        }
+                        if (owner.equals("org/bukkit/Material") && name.equals("GRASS")) {
+                            name = "SHORT_GRASS";
+                        } else if (owner.equals("org/bukkit/entity/EntityType") && name.equals("MUSHROOM_COW")) {
+                            name = "MOOSHROOM";
+                        }
+                        super.visitFieldInsn(opcode, owner, name, desc);
+                    }
+
+                    @Override
+                    public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean isInterface) {
+                        // Bukkit supplies a shared process-wide RNG. Give each decoration origin
+                        // its own deterministic stream, including unseeded constructor calls.
+                        if (owner.equals("java/util/Random") && name.equals("<init>") && desc.equals("()V")) {
+                            super.visitFieldInsn(Opcodes.GETSTATIC, "erodia/worldgen/TerrainRandom", "current", "Ljava/util/Random;");
+                            super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/Random", "nextLong", "()J", false);
+                            desc = "(J)V";
+                        } else if (owner.equals("java/lang/Math") && name.equals("random") && desc.equals("()D")) {
+                            super.visitFieldInsn(Opcodes.GETSTATIC, "erodia/worldgen/TerrainRandom", "current", "Ljava/util/Random;");
+                            super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/Random", "nextDouble", desc, false);
+                            return;
+                        } else if (owner.equals("java/util/Collections") && name.equals("shuffle") && desc.equals("(Ljava/util/List;)V")) {
+                            super.visitFieldInsn(Opcodes.GETSTATIC, "erodia/worldgen/TerrainRandom", "current", "Ljava/util/Random;");
+                            desc = "(Ljava/util/List;Ljava/util/Random;)V";
+                        }
+                        // Schematics normally look up the plugin instance for its data folder and JAR.
+                        if (reader.getClassName().equals("org/terraform/schematic/TerraSchematic")) {
+                            if (owner.equals("org/terraform/main/TerraformGeneratorPlugin")
+                                && name.equals("getDataFolder") && desc.equals("()Ljava/io/File;")) {
+                                super.visitInsn(Opcodes.POP);
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC, "erodia/worldgen/TerraformEngine",
+                                    "engineDirectory", desc, false);
+                                return;
+                            }
+                            if (owner.equals("java/lang/Object") && name.equals("getClass") && desc.equals("()Ljava/lang/Class;")) {
+                                super.visitInsn(Opcodes.POP);
+                                super.visitLdcInsn(org.objectweb.asm.Type.getObjectType("org/terraform/main/TerraformGeneratorPlugin"));
+                                return;
+                            }
+                        }
+                        // These two listeners only flush writes to live Bukkit worlds.
+                        // In-memory regions have no Bukkit world lifecycle.
+                        if ((reader.getClassName().equals("org/terraform/coregen/bukkit/PhysicsUpdaterPopulator")
+                            || reader.getClassName().equals("org/terraform/coregen/bukkit/NativeGeneratorPatcherPopulator"))
+                            && owner.equals("org/bukkit/plugin/PluginManager") && name.equals("registerEvents")
+                            && desc.equals("(Lorg/bukkit/event/Listener;Lorg/bukkit/plugin/Plugin;)V")) {
+                            super.visitInsn(Opcodes.POP2);
+                            super.visitInsn(Opcodes.POP);
+                            return;
+                        }
+                        if (owner.equals("org/bukkit/block/Biome") || owner.equals("org/bukkit/Sound")
+                            || owner.equals("org/bukkit/block/banner/PatternType")) {
+                            isInterface = true;
+                            if (opcode == Opcodes.INVOKEVIRTUAL) opcode = Opcodes.INVOKEINTERFACE;
+                        }
+                        super.visitMethodInsn(opcode, owner, name, desc, isInterface);
+                    }
+                };
+            }
+        }, 0);
+        return writer.toByteArray();
+    }
+}
