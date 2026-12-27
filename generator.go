@@ -131,7 +131,8 @@ func (r *Registry) New(w World) (Generate, error) {
 		if err != nil {
 			return nil, err
 		}
-		cache := overworld.NewTerrainCache(g, 256)
+		// Keep neighbouring decoration origins resident during a 16-chunk view sweep.
+		cache := overworld.NewTerrainCache(g, 1536)
 		return func(x, z int32) []byte {
 			var c overworld.Chunk
 			cache.Generate(x, z, &c)
