@@ -1,3 +1,9 @@
+## 0.1.5
+
+* Keep neighbouring Overworld decoration dependencies cached across a 16-chunk view sweep by increasing the terrain cache capacity.
+
+Rebuild the PHP module and the optional Terraform engine package from this release. Existing chunks stay saved; newly generated chunks may differ at old borders.
+
 ## 0.1.4
 
 * Keep the same block placement order for wells and dungeon walls across JVM restarts and cached schematic loads.
