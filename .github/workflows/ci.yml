@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  POCKETMINE_REF: bd25b7665d0bfbcc10464683f1c6dacba370e474
+
 jobs:
   go:
     name: Bedrock reference chunks and palettes
@@ -104,7 +107,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ErodiaPE/PocketMine-MP
-          ref: 506c4b1eaa0392a881ccb93dfa05b4b5b24f7173
+          ref: ${{ env.POCKETMINE_REF }}
           path: PocketMine-MP
           persist-credentials: false
       - uses: ErodiaPE/setup-php-action@1.0.0
@@ -175,3 +178,24 @@ jobs:
           bash gradlew installEngine
       - shell: pwsh
         run: php -n -d "extension=$PWD/build/${{ matrix.library }}" -d "worldgen.terraform_dir=$PWD/setup/terraform/build/engine" tests/smoke.php --terraform
+      - uses: actions/checkout@v7
+        if: runner.os == 'Linux'
+        with:
+          repository: ErodiaPE/PocketMine-MP
+          ref: ${{ env.POCKETMINE_REF }}
+          path: PocketMine-MP
+          persist-credentials: false
+      - uses: ErodiaPE/setup-php-action@1.0.0
+        if: runner.os == 'Linux'
+        with:
+          php-version: '8.5'
+          install-path: ./bin
+      - name: Test generators with PocketMine and its PHP runtime
+        if: runner.os == 'Linux'
+        working-directory: PocketMine-MP
+        run: |
+          composer install --prefer-dist --no-interaction --no-scripts --no-plugins
+          php -d "extension=$GITHUB_WORKSPACE/build/worldgen.so" \
+            -d "worldgen.terraform_dir=$GITHUB_WORKSPACE/setup/terraform/build/engine" \
+            vendor/bin/phpunit --bootstrap vendor/autoload.php --fail-on-warning --fail-on-skipped \
+            tests/phpunit/world/generator/{Worldgen,WorldgenBlocks,VoidGenerator}Test.php
