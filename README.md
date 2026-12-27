@@ -84,9 +84,9 @@ sh scripts/mappings.sh
 php -n -d "extension=$PWD/build/worldgen.so" -d "worldgen.terraform_dir=$PWD/terraform/build/engine" tests/smoke.php --terraform
 ```
 
-## Upgrading from 0.1.0
+## Upgrading from 0.1.0 or 0.1.1
 
-Replace the PHP module and rebuild the optional Java engine from the matching setup archive. The tree correction is in the Java engine. Start a new world to see it throughout the map. Already saved chunks stay unchanged and can form visible seams next to new ones.
+Replace the PHP module and rebuild the optional Java engine from the matching setup archive. Both the tree and shoreline corrections are in the Java engine. Start a new world to see it throughout the map. Already saved chunks stay unchanged and can form visible seams next to new ones.
 
 The matching PocketMine branch can schedule adjacent complete chunks together. For a machine with spare cores, try 9 async workers, `chunk-generation.reserve-worker: true` and `chunk-generation.population-queue-size: 16` in the corresponding sections of `pocketmine.yml`. This leaves a worker for other asynchronous tasks. Check memory use and tick times before increasing those settings. The first Terraform request includes JVM startup and cold terrain generation.
 

@@ -41,7 +41,20 @@ public final class PreparePlugin {
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] errors) {
                 var out = super.visitMethod(access, name, descriptor, signature, errors);
                 boolean groundLookup = reader.getClassName().equals("org/terraform/utils/GenUtils") && name.equals("getHighestGround");
+                boolean preciseHeight = reader.getClassName().equals("org/terraform/coregen/HeightMap")
+                    && name.equals("getPreciseHeight") && descriptor.equals("(Lorg/terraform/data/TerraformWorld;II)D");
                 return new MethodVisitor(Opcodes.ASM9, out) {
+                    @Override
+                    public void visitInsn(int opcode) {
+                        // ChunkCache stores floats. A fresh double just below an integer can
+                        // otherwise truncate one block lower than a later cache hit.
+                        if (preciseHeight && opcode == Opcodes.DRETURN) {
+                            super.visitInsn(Opcodes.D2F);
+                            super.visitInsn(Opcodes.F2D);
+                        }
+                        super.visitInsn(opcode);
+                    }
+
                     @Override
                     public void visitTypeInsn(int opcode, String type) {
                         // Use the same height lookup as the live LimitedRegion path. Its

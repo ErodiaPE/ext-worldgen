@@ -98,6 +98,10 @@ if(in_array("--terraform", $argv, true)){
 	$file = ini_get("worldgen.terraform_dir") . "/mappings.tsv";
 	check(is_file($file), "set worldgen.terraform_dir: $file not found");
 	$tsv = file_get_contents($file);
+	// On a cold cache, the height used to round down at this shoreline.
+	$shore = decode(erodia_worldgen_chunk("terraform", SEED, true, -19, 20));
+	preg_match_all('/^B\tminecraft:grass_block(?:\[.*?\])?\t(\d+)\r?$/m', $tsv, $grass);
+	check(in_array(hashAt($shore, -302, 61, 335), array_map(intval(...), $grass[1]), true), "shoreline height differs from cached terrain");
 	// This oak grows through the west face of (-12,22). Generate the two
 	// halves independently and check both the branch and its canopy.
 	$east = decode(erodia_worldgen_chunk("terraform", SEED, true, -12, 22));

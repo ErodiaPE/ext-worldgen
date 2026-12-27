@@ -1,3 +1,10 @@
+## 0.1.2
+
+* Match TerraformGenerator's cached height precision on the first terrain pass. This prevents a one-block difference at rare shorelines when chunks are recomputed after cache eviction.
+* Include a cold-cache shoreline check alongside the cross-chunk tree and worker-order tests.
+
+Rebuild the optional Java engine from this setup archive to get the fix. Existing saved terrain stays as it is.
+
 ## 0.1.1
 
 * Generate each Terraform decoration origin once per cache entry and merge branches and leaves across chunk boundaries in a stable order. Make the random stream and branch noise independent of worker order.
