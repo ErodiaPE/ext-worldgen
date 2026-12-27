@@ -55,6 +55,10 @@ public final class PreparePlugin {
                     && name.equals("populate")
                     && descriptor.equals("(Lorg/terraform/data/TerraformWorld;Lorg/terraform/coregen/populatordata/PopulatorDataAbstract;)V");
                 boolean groundLookup = reader.getClassName().equals("org/terraform/utils/GenUtils") && name.equals("getHighestGround");
+                // Wells and dungeon walls consume a seeded random stream in map iteration order.
+                // Preserve insertion order on initial load and when cloning cached schematics.
+                boolean orderedLayout = reader.getClassName().equals("org/terraform/schematic/TerraSchematic")
+                    || (reader.getClassName().equals("org/terraform/structure/room/CubeRoom") && name.equals("getFourWalls"));
                 boolean preciseHeight = reader.getClassName().equals("org/terraform/coregen/HeightMap")
                     && name.equals("getPreciseHeight") && descriptor.equals("(Lorg/terraform/data/TerraformWorld;II)D");
                 return new MethodVisitor(Opcodes.ASM9, out) {
@@ -79,6 +83,9 @@ public final class PreparePlugin {
 
                     @Override
                     public void visitTypeInsn(int opcode, String type) {
+                        if (orderedLayout && opcode == Opcodes.NEW && type.equals("java/util/HashMap")) {
+                            type = "java/util/LinkedHashMap";
+                        }
                         // Use the same height lookup as the live LimitedRegion path. Its
                         // post-generation cache refers to a different copy of the terrain.
                         if (groundLookup && opcode == Opcodes.INSTANCEOF
@@ -113,6 +120,10 @@ public final class PreparePlugin {
 
                     @Override
                     public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean isInterface) {
+                        if (orderedLayout && opcode == Opcodes.INVOKESPECIAL && name.equals("<init>")
+                            && owner.equals("java/util/HashMap")) {
+                            owner = "java/util/LinkedHashMap";
+                        }
                         // The pinned plugin places ores before querying the decoration buffer.
                         if (population && owner.equals("org/terraform/structure/StructureBufferDistanceHandler")
                             && name.equals("canDecorateChunk") && desc.equals("(Lorg/terraform/data/TerraformWorld;II)[Z")) {

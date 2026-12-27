@@ -1,3 +1,11 @@
+## 0.1.4
+
+* Keep the same block placement order for wells and dungeon walls across JVM restarts and cached schematic loads.
+* Separate the noise settings for bog rivers and muddy bogs, badlands walls and details, and shattered savanna crevices and height scaling.
+* Compare the same forest, dungeon, well and bog chunks in independent JVMs with different generation orders.
+
+Rebuild the optional Terraform engine with this installer. Existing chunks stay saved. Newly generated chunks in the affected biomes may change at old borders.
+
 ## 0.1.3
 
 * Keep Rocky Mountains water placement without queuing live Bukkit physics. This prevents a null scheduler failure during long exploration.
