@@ -39,7 +39,27 @@ public final class TerrainRegion extends PopulatorDataAbstract {
     private final int centerX;
     private final int centerZ;
     private final BlockData[][] chunks = new BlockData[SIZE * SIZE][];
-    private final BitSet[] changes = new BitSet[SIZE * SIZE];
+    private final Writes[] changes = new Writes[SIZE * SIZE];
+
+    // Allocate only the 16-block vertical runs actually written. Untouched
+    // positions read through to the immutable terrain, including inside a run.
+    private static final class Writes {
+        final BlockData[][] runs = new BlockData[16 * 16 * HEIGHT / 16][];
+        final BitSet dirty = new BitSet();
+
+        void put(int at, BlockData value) {
+            int run = at >>> 4;
+            if (runs[run] == null) runs[run] = new BlockData[16];
+            runs[run][at & 15] = value;
+            dirty.set(at);
+        }
+
+        BlockData get(int at) {
+            var run = runs[at >>> 4];
+            return run == null ? null : run[at & 15];
+        }
+    }
+
     private final EnumMap<Material, BlockData> defaults = new EnumMap<>(Material.class);
 
     TerrainRegion(TerraformWorld world, int centerX, int centerZ) {
@@ -80,14 +100,15 @@ public final class TerrainRegion extends PopulatorDataAbstract {
         }
         var patches = new Patch[SIZE * SIZE];
         for (int i = 0; i < patches.length; ++i) {
-            BitSet changed = region.changes[i];
-            if (changed == null) continue;
+            var writes = region.changes[i];
+            if (writes == null) continue;
+            var changed = writes.dirty;
             var offsets = new int[changed.cardinality()];
             var values = new BlockData[offsets.length];
             int j = 0;
             for (int at = changed.nextSetBit(0); at >= 0; at = changed.nextSetBit(at + 1)) {
                 offsets[j] = at;
-                values[j++] = region.chunks[i][at];
+                values[j++] = writes.get(at);
             }
             patches[i] = new Patch(offsets, values);
         }
@@ -123,14 +144,18 @@ public final class TerrainRegion extends PopulatorDataAbstract {
 
     private void write(int x, int y, int z, BlockData value) {
         int i = slot((x >> 4) - centerX, (z >> 4) - centerZ);
-        if (changes[i] == null) {
-            // A read-only neighbour needs no private copy.
-            chunks[i] = chunk(x >> 4, z >> 4).clone();
-            changes[i] = new BitSet();
-        }
+        if (changes[i] == null) changes[i] = new Writes();
+        changes[i].put(index(x & 15, y, z & 15), value);
+    }
+
+    private BlockData read(int x, int y, int z) {
         int at = index(x & 15, y, z & 15);
-        chunks[i][at] = value;
-        changes[i].set(at);
+        var writes = changes[slot((x >> 4) - centerX, (z >> 4) - centerZ)];
+        if (writes != null) {
+            var value = writes.get(at);
+            if (value != null) return value;
+        }
+        return chunk(x >> 4, z >> 4)[at];
     }
 
     private static int index(int x, int y, int z) {
@@ -151,13 +176,13 @@ public final class TerrainRegion extends PopulatorDataAbstract {
         if (!isInBound(x, y, z)) {
             return Material.AIR;
         }
-        BlockData data = chunk(x >> 4, z >> 4)[index(x & 15, y, z & 15)];
+        BlockData data = read(x, y, z);
         return data == null ? Material.AIR : data.getMaterial();
     }
 
     @Override
     public @NotNull BlockData getBlockData(int x, int y, int z) {
-        BlockData data = isInBound(x, y, z) ? chunk(x >> 4, z >> 4)[index(x & 15, y, z & 15)] : null;
+        BlockData data = isInBound(x, y, z) ? read(x, y, z) : null;
         return (data == null ? defaultData(Material.AIR) : data).clone();
     }
 

@@ -52,8 +52,8 @@ Arguments are the dimension, signed 64-bit seed, structure flag and signed X/Z *
 ## Generation limits
 
 * Bedrock generation has [known differences](https://github.com/helix-bedrock/worldgen/blob/c48433627b81/STATUS.md), including some Nether lava blocks. Regression tests cover the full primary block layer of five BDS 1.26.66.1 reference chunks with random ticks disabled. They do not establish parity across all seeds and versions.
-* The experimental Java integration runs TerraformGenerator 29.0.0 base terrain and decoration code on an in-memory Bukkit API. It supports the small structure pass, including underground dungeons and desert wells. Large post-generation and jigsaw structures requiring a live Bukkit world are unavailable. Each decoration origin starts from clean terrain. The adapter merges its writes in coordinate order across a 5 by 5 chunk region. Features extending beyond two neighbouring chunks can still be clipped. Surface biomes apply throughout each column. Unknown biomes use plains.
-* A single JVM is initialized lazily with a maximum heap of 1 GiB. Allow additional memory for PHP, native generation and Java runtime overhead. Workers can generate terrain and encode chunks concurrently within a Terraform world. Switching the seed or structure setting takes an exclusive lock because the plugin uses global settings. The plugin's mutable decoration stage is serialized. Bedrock workers share a bounded cache of eight generators.
+* The experimental Java integration runs TerraformGenerator 29.0.0 base terrain and decoration code on an in-memory Bukkit API. It supports the small structure pass, including underground dungeons and desert wells. Large post-generation and jigsaw structures requiring a live Bukkit world are unavailable. The adapter leaves these sites open to decoration. It places water but does not schedule Bukkit physics updates. Each decoration origin starts from clean terrain. The adapter merges its writes in coordinate order across a 5 by 5 chunk region. Features extending beyond two neighbouring chunks can still be clipped. Surface biomes apply throughout each column. Unknown biomes use plains.
+* A single JVM is initialized lazily with a maximum heap of 1 GiB. Allow additional memory for PHP, native generation and Java runtime overhead. Workers can generate terrain and encode chunks concurrently within a Terraform world. Switching the seed or structure setting takes an exclusive lock because the plugin uses global settings. Ore placement can run in parallel. The remaining decoration stage is serialized to protect mutable tree templates. Bedrock workers share a bounded cache of eight generators.
 * The format carries block layers and biomes. Entities, inventory contents, loot, scheduled ticks, block entity NBT, portal travel and the dragon fight require separate support. PocketMine can replace unsupported states with `info_update`.
 
 ## Build and test
@@ -84,9 +84,9 @@ sh scripts/mappings.sh
 php -n -d "extension=$PWD/build/worldgen.so" -d "worldgen.terraform_dir=$PWD/terraform/build/engine" tests/smoke.php --terraform
 ```
 
-## Upgrading from 0.1.0 or 0.1.1
+## Upgrading from earlier versions
 
-Replace the PHP module and rebuild the optional Java engine from the matching setup archive. Both the tree and shoreline corrections are in the Java engine. Start a new world to see it throughout the map. Already saved chunks stay unchanged and can form visible seams next to new ones.
+Replace the PHP module and rebuild the optional Java engine from the matching setup archive. The Terraform fixes require the new Java engine. Start a new world to see it throughout the map. Already saved chunks stay unchanged and can form visible seams next to new ones.
 
 The matching PocketMine branch can schedule adjacent complete chunks together. For a machine with spare cores, try 9 async workers, `chunk-generation.reserve-worker: true` and `chunk-generation.population-queue-size: 16` in the corresponding sections of `pocketmine.yml`. This leaves a worker for other asynchronous tasks. Check memory use and tick times before increasing those settings. The first Terraform request includes JVM startup and cold terrain generation.
 

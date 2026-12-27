@@ -5,18 +5,20 @@ import (
 	"math/bits"
 )
 
-type sample func(x, y, z int) uint32
-
-// The two shorter dimensions still need biome palettes throughout PM's -64..319 range.
-func (r *Registry) encode(bottom, top int, block, biome sample, waterlogged func(int, int, int) bool, flatBiomes bool) []byte {
+// Helix's dimensions start and end on section boundaries. Blocks and 3D biomes
+// use YZX order, as does the optional water bitset. Flat biomes use ZX order.
+// EWG1 stores all palettes in XZY order across PocketMine's -64..319 range.
+func (r *Registry) encode(bottom int, blocks, biomeIDs []uint16, waterBits []uint64) []byte {
 	out := append(make([]byte, 0, 32768), "EWG1"...)
 	var terrain, biomes, water [4096]uint32
+	flatBiomes := len(biomeIDs) == 256
+	top := bottom + len(blocks)/256
 	// A column biome palette has at most 256 entries and 8 bits per index.
 	var biomeStorage [3 + 4*256 + 4096]byte
 	var biomePalette []byte
 	if flatBiomes {
 		for i := 0; i < len(biomes); i += 16 {
-			v := biome(i>>8, 0, (i>>4)&15)
+			v := uint32(biomeIDs[i&240|i>>8])
 			for j := i; j < i+16; j++ {
 				biomes[j] = v
 			}
@@ -24,27 +26,35 @@ func (r *Registry) encode(bottom, top int, block, biome sample, waterlogged func
 		biomePalette = appendPalette(biomeStorage[:0], &biomes)
 	}
 	for base := -64; base < 320; base += 16 {
-		emptyTerrain := base+16 <= bottom || base >= top
-		if emptyTerrain && flatBiomes && waterlogged == nil {
+		if base < bottom || base >= top {
 			out = appendUniformPalette(append(out, 1), r.air)
 			out = append(out, biomePalette...)
 			continue
 		}
-		hasWater := false
+		offset := (base - bottom) * 256
+		blockSection := blocks[offset:][:4096]
 		for i := range terrain {
-			x, y, z := i>>8, base+(i&15), (i>>4)&15
-			if !flatBiomes {
-				biomes[i] = biome(x, y, z)
+			terrain[i] = r.hashes[blockSection[transpose(i)]]
+		}
+		if !flatBiomes {
+			biomeSection := biomeIDs[offset:][:4096]
+			for i := range biomes {
+				biomes[i] = uint32(biomeSection[transpose(i)])
 			}
-			terrain[i] = r.air
-			if y >= bottom && y < top {
-				terrain[i] = r.hashes[block(x, y, z)]
-			}
-			if waterlogged != nil {
-				water[i] = r.air
-				if waterlogged(x, y, z) {
-					water[i] = r.water
+		}
+		hasWater := false
+		if waterBits != nil {
+			waterSection := waterBits[offset/64:][:64]
+			for i, word := range waterSection {
+				if word != 0 && !hasWater {
+					for j := range water {
+						water[j] = r.air
+					}
 					hasWater = true
+				}
+				for word != 0 {
+					water[transpose(i*64+bits.TrailingZeros64(word))] = r.water
+					word &= word - 1
 				}
 			}
 		}
@@ -64,6 +74,11 @@ func (r *Registry) encode(bottom, top int, block, biome sample, waterlogged func
 		}
 	}
 	return out
+}
+
+// Swap the outer axes of a 16 by 16 by 16 section index.
+func transpose(i int) int {
+	return (i&15)<<8 | i&240 | i>>8
 }
 
 func appendUniformPalette(out []byte, value uint32) []byte {

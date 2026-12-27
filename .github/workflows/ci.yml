@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  POCKETMINE_REF: 50a888c597e58e48142063327690b58966d26bc6
+  POCKETMINE_REF: d722efa588fe6fec34fa7720cbbc7b6bbd87329a
 
 jobs:
   go:
@@ -199,6 +199,11 @@ jobs:
             -d "worldgen.terraform_dir=$GITHUB_WORKSPACE/setup/terraform/build/engine" \
             vendor/bin/phpunit --bootstrap vendor/autoload.php --fail-on-warning --fail-on-skipped \
             tests/phpunit/world/generator/{Worldgen,WorldgenBlocks,VoidGenerator}Test.php
+      - name: Test decoration buffers and mountain physics without a Bukkit server
+        if: runner.os == 'Linux'
+        run: |
+          engine="$GITHUB_WORKSPACE/setup/terraform/build/engine"
+          java -cp "$engine/erodia-terraform.jar:$engine/lib/*" tests/AdapterCheck.java "$engine"
       - name: Compare serial and parallel Terraform output in fresh JVMs
         if: runner.os == 'Linux'
         run: |

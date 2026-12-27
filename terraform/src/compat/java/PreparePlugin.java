@@ -40,10 +40,32 @@ public final class PreparePlugin {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] errors) {
                 var out = super.visitMethod(access, name, descriptor, signature, errors);
+                // RockyMountainsHandler already wrote the water. Only a live Bukkit
+                // server can schedule the subsequent physics updates. Do not retain
+                // a queue that would later flush through a missing scheduler.
+                if (reader.getClassName().equals("org/terraform/coregen/bukkit/PhysicsUpdaterPopulator")
+                    && name.equals("pushChange") && descriptor.equals("(Ljava/lang/String;Lorg/terraform/data/SimpleLocation;)V")) {
+                    out.visitCode();
+                    out.visitInsn(Opcodes.RETURN);
+                    out.visitMaxs(0, 0);
+                    out.visitEnd();
+                    return null;
+                }
+                boolean population = reader.getClassName().equals("org/terraform/coregen/TerraformPopulator")
+                    && name.equals("populate")
+                    && descriptor.equals("(Lorg/terraform/data/TerraformWorld;Lorg/terraform/coregen/populatordata/PopulatorDataAbstract;)V");
                 boolean groundLookup = reader.getClassName().equals("org/terraform/utils/GenUtils") && name.equals("getHighestGround");
                 boolean preciseHeight = reader.getClassName().equals("org/terraform/coregen/HeightMap")
                     && name.equals("getPreciseHeight") && descriptor.equals("(Lorg/terraform/data/TerraformWorld;II)D");
                 return new MethodVisitor(Opcodes.ASM9, out) {
+                    private boolean locked;
+
+                    @Override
+                    public void visitEnd() {
+                        if (population && !locked) throw new IllegalStateException("Missing decoration boundary");
+                        super.visitEnd();
+                    }
+
                     @Override
                     public void visitInsn(int opcode) {
                         // ChunkCache stores floats. A fresh double just below an integer can
@@ -91,6 +113,18 @@ public final class PreparePlugin {
 
                     @Override
                     public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean isInterface) {
+                        // The pinned plugin places ores before querying the decoration buffer.
+                        if (population && owner.equals("org/terraform/structure/StructureBufferDistanceHandler")
+                            && name.equals("canDecorateChunk") && desc.equals("(Lorg/terraform/data/TerraformWorld;II)[Z")) {
+                            if (locked) throw new IllegalStateException("Duplicate decoration boundary");
+                            locked = true;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, "erodia/worldgen/TerraformEngine",
+                                "beginDecoration", "()V", false);
+                        }
+                        if (owner.equals("org/terraform/utils/noise/NoiseCacheHandler")
+                            && (name.equals("getNoise") || name.equals("flushNoiseCaches"))) {
+                            owner = "erodia/worldgen/TerrainNoise";
+                        }
                         // Bukkit supplies a shared process-wide RNG. Give each decoration origin
                         // its own deterministic stream, including unseeded constructor calls.
                         if (owner.equals("java/util/Random") && name.equals("<init>") && desc.equals("()V")) {
@@ -139,7 +173,7 @@ public final class PreparePlugin {
                         // Both tree builders use FRACTALTREES_BASE_NOISE. The legacy builder
                         // changes the frequency and the new one sets it only on a cache miss.
                         if (reader.getClassName().equals("org/terraform/tree/NewFractalTreeBuilder")
-                            && owner.equals("org/terraform/utils/noise/NoiseCacheHandler") && name.equals("getNoise")
+                            && owner.equals("erodia/worldgen/TerrainNoise") && name.equals("getNoise")
                             && desc.endsWith(")Lorg/terraform/utils/noise/FastNoise;")) {
                             super.visitInsn(Opcodes.DUP);
                             super.visitLdcInsn(0.05f);

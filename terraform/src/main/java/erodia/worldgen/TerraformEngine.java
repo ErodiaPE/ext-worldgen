@@ -36,6 +36,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /** Entry point called by the PHP module. The plugin uses global settings and caches. */
@@ -121,6 +122,9 @@ public final class TerraformEngine {
         });
         TerraformGenerator.updateSeaLevelFromConfig();
         StructureRegistry.init();
+        // These structures run only in Bukkit's post-generation stage. Reserving
+        // their sites here would leave bare clearings and missing cave decoration.
+        StructureRegistry.largeStructureRegistry.clear();
         // Leaf templates construct random sources on first use. Initialize them
         // before any chunk starts consuming its own decoration stream.
         FractalTypes.Tree.values();
@@ -162,10 +166,20 @@ public final class TerraformEngine {
         }
     }
 
+    private static final ReentrantLock DECORATION = new ReentrantLock();
+
+    /** Entered by the adapted plugin after the region-local ore pass. */
+    public static void beginDecoration() {
+        DECORATION.lock();
+    }
+
     static void populate(TerraformWorld world, TerrainRegion region) {
-        // The plugin reuses mutable fractal tree templates across all origins.
-        synchronized (populator) {
+        try {
             populator.populate(world, region);
+        } finally {
+            // The plugin shares mutable tree templates. An earlier failure in
+            // the ore pass may also unwind here before the lock was taken.
+            if (DECORATION.isHeldByCurrentThread()) DECORATION.unlock();
         }
     }
 

@@ -1,3 +1,12 @@
+## 0.1.3
+
+* Keep Rocky Mountains water placement without queuing live Bukkit physics. This prevents a null scheduler failure during long exploration.
+* Allow trees and cave decoration in areas reserved for large structures that the adapter cannot place. The normal spawn buffer and supported small structures remain in use.
+* Run the ore pass in parallel, keep mutable tree templates protected, and reduce temporary allocations for neighbouring terrain and noise lookups.
+* Read Bedrock block, biome and water arrays directly when encoding chunks. The EWG1 format is unchanged.
+
+Update the native module and rebuild the optional Terraform engine with this version of the installer. Existing worlds retain their saved chunks. Newly generated Terraform chunks may differ around previously reserved sites. Use a fresh world for consistent borders.
+
 ## 0.1.2
 
 * Match TerraformGenerator's cached height precision on the first terrain pass. This prevents a one-block difference at rare shorelines when chunks are recomputed after cache eviction.
