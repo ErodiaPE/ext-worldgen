@@ -55,9 +55,17 @@ public final class PreparePlugin {
 
                     @Override
                     public void visitFieldInsn(int opcode, String owner, String name, String desc) {
+                        // FractalLeaves.clone() shares the template's Random between trees.
+                        // Draw from the origin's stream instead of advancing shared state.
+                        if (opcode == Opcodes.GETFIELD && owner.equals("org/terraform/tree/FractalLeaves")
+                            && name.equals("rand") && desc.equals("Ljava/util/Random;")) {
+                            super.visitInsn(Opcodes.POP);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, "erodia/worldgen/TerrainRandom", "current", "()Ljava/util/Random;", false);
+                            return;
+                        }
                         if (opcode == Opcodes.GETSTATIC && owner.equals("org/terraform/utils/GenUtils")
                             && name.equals("RANDOMIZER") && desc.equals("Ljava/util/Random;")) {
-                            super.visitFieldInsn(opcode, "erodia/worldgen/TerrainRandom", "current", desc);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, "erodia/worldgen/TerrainRandom", "current", "()Ljava/util/Random;", false);
                             return;
                         }
                         if (owner.equals("org/bukkit/Material") && name.equals("GRASS")) {
@@ -73,15 +81,15 @@ public final class PreparePlugin {
                         // Bukkit supplies a shared process-wide RNG. Give each decoration origin
                         // its own deterministic stream, including unseeded constructor calls.
                         if (owner.equals("java/util/Random") && name.equals("<init>") && desc.equals("()V")) {
-                            super.visitFieldInsn(Opcodes.GETSTATIC, "erodia/worldgen/TerrainRandom", "current", "Ljava/util/Random;");
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, "erodia/worldgen/TerrainRandom", "current", "()Ljava/util/Random;", false);
                             super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/Random", "nextLong", "()J", false);
                             desc = "(J)V";
                         } else if (owner.equals("java/lang/Math") && name.equals("random") && desc.equals("()D")) {
-                            super.visitFieldInsn(Opcodes.GETSTATIC, "erodia/worldgen/TerrainRandom", "current", "Ljava/util/Random;");
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, "erodia/worldgen/TerrainRandom", "current", "()Ljava/util/Random;", false);
                             super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/Random", "nextDouble", desc, false);
                             return;
                         } else if (owner.equals("java/util/Collections") && name.equals("shuffle") && desc.equals("(Ljava/util/List;)V")) {
-                            super.visitFieldInsn(Opcodes.GETSTATIC, "erodia/worldgen/TerrainRandom", "current", "Ljava/util/Random;");
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, "erodia/worldgen/TerrainRandom", "current", "()Ljava/util/Random;", false);
                             desc = "(Ljava/util/List;Ljava/util/Random;)V";
                         }
                         // Schematics normally look up the plugin instance for its data folder and JAR.
@@ -115,6 +123,16 @@ public final class PreparePlugin {
                             if (opcode == Opcodes.INVOKEVIRTUAL) opcode = Opcodes.INVOKEINTERFACE;
                         }
                         super.visitMethodInsn(opcode, owner, name, desc, isInterface);
+                        // Both tree builders use FRACTALTREES_BASE_NOISE. The legacy builder
+                        // changes the frequency and the new one sets it only on a cache miss.
+                        if (reader.getClassName().equals("org/terraform/tree/NewFractalTreeBuilder")
+                            && owner.equals("org/terraform/utils/noise/NoiseCacheHandler") && name.equals("getNoise")
+                            && desc.endsWith(")Lorg/terraform/utils/noise/FastNoise;")) {
+                            super.visitInsn(Opcodes.DUP);
+                            super.visitLdcInsn(0.05f);
+                            super.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "org/terraform/utils/noise/FastNoise",
+                                "SetFrequency", "(F)V", false);
+                        }
                     }
                 };
             }

@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  POCKETMINE_REF: bd25b7665d0bfbcc10464683f1c6dacba370e474
+  POCKETMINE_REF: 50a888c597e58e48142063327690b58966d26bc6
 
 jobs:
   go:
@@ -199,3 +199,12 @@ jobs:
             -d "worldgen.terraform_dir=$GITHUB_WORKSPACE/setup/terraform/build/engine" \
             vendor/bin/phpunit --bootstrap vendor/autoload.php --fail-on-warning --fail-on-skipped \
             tests/phpunit/world/generator/{Worldgen,WorldgenBlocks,VoidGenerator}Test.php
+      - name: Compare serial and parallel Terraform output in fresh JVMs
+        if: runner.os == 'Linux'
+        run: |
+          for workers in 1 6; do
+            php -d "extension=$PWD/build/worldgen.so" \
+              -d "worldgen.terraform_dir=$PWD/setup/terraform/build/engine" \
+              tests/parallel.php "$workers" > "$RUNNER_TEMP/forest-$workers"
+          done
+          diff -u "$RUNNER_TEMP/forest-1" "$RUNNER_TEMP/forest-6"

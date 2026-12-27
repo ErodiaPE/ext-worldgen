@@ -1,3 +1,12 @@
+## 0.1.1
+
+* Generate each Terraform decoration origin once per cache entry and merge branches and leaves across chunk boundaries in a stable order. Make the random stream and branch noise independent of worker order.
+* Generate base terrain and encode Terraform chunks concurrently within a world. Reuse biome palettes and common block states, and coalesce overlapping requests.
+* Speed up uniform palettes and Nether and End encoding while preserving the Bedrock output format.
+* Test cross-border oak branches and compare serial and parallel forest generation in CI.
+
+Update the PHP module **and** rebuild the Terraform engine from the matching setup archive. Use a fresh world for consistent borders. Existing chunks are preserved. The PocketMine integration branch also allows concurrent generation of adjacent chunks. Large TerraformGenerator post-generation and jigsaw structures remain unavailable.
+
 ## 0.1.0
 
 First public version of the ErodiaPE PHP extension for in-process terrain generation.

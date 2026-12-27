@@ -36,6 +36,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /** Entry point called by the PHP module. The plugin uses global settings and caches. */
 public final class TerraformEngine {
@@ -126,29 +127,46 @@ public final class TerraformEngine {
         populator = new TerraformPopulator();
     }
 
-    // TConfig is process-wide. Only one invocation may change it and populate at a time.
-    public static synchronized byte[] generate(long seed, boolean structures, int x, int z) {
+    // TConfig is global. Changing the active world requires exclusive access,
+    // but terrain generation and encoding may run concurrently within a world.
+    private static final ReentrantReadWriteLock WORLD_LOCK = new ReentrantReadWriteLock(true);
+
+    public static byte[] generate(long seed, boolean structures, int x, int z) {
         Thread.currentThread().setContextClassLoader(TerraformEngine.class.getClassLoader());
-        TConfig.c.FEATURE_STRUCTURES_ENABLED = structures;
         String name = "erodia_" + seed + "_" + structures;
+        var read = WORLD_LOCK.readLock();
+        read.lock();
         if (activeWorld == null || !activeWorld.getName().equals(name)) {
-            activeWorld = new WorldMock(new WorldCreator(name).seed(seed).generateStructures(structures));
-        }
-        var world = TerraformWorld.get(name, seed);
-        world.minY = TerraformGeneratorPlugin.injector.getMinY();
-        world.maxY = TerraformGeneratorPlugin.injector.getMaxY();
-        var region = new TerrainRegion(world, x, z);
-        var terrain = region.center();
-        // Each origin can put leaves, ores and structures into adjacent chunks.
-        for (int dx = -1; dx <= 1; ++dx) {
-            for (int dz = -1; dz <= 1; ++dz) {
-                region.select(x + dx, z + dz);
-                TerrainRandom.current = world.getHashedRand(781075, x + dx, z + dz);
-                populator.populate(world, region);
+            read.unlock();
+            var write = WORLD_LOCK.writeLock();
+            write.lock();
+            try {
+                if (activeWorld == null || !activeWorld.getName().equals(name)) {
+                    var next = new WorldMock(new WorldCreator(name).seed(seed).generateStructures(structures));
+                    var world = TerraformWorld.get(name, seed);
+                    world.minY = TerraformGeneratorPlugin.injector.getMinY();
+                    world.maxY = TerraformGeneratorPlugin.injector.getMaxY();
+                    TConfig.c.FEATURE_STRUCTURES_ENABLED = structures;
+                    activeWorld = next;
+                }
+                read.lock();
+            } finally {
+                write.unlock();
             }
         }
-        region.select(x, z);
-        return encode(region, terrain);
+        try {
+            var region = new TerrainRegion(TerraformWorld.get(name, seed), x, z);
+            return encode(region, region.render());
+        } finally {
+            read.unlock();
+        }
+    }
+
+    static void populate(TerraformWorld world, TerrainRegion region) {
+        // The plugin reuses mutable fractal tree templates across all origins.
+        synchronized (populator) {
+            populator.populate(world, region);
+        }
     }
 
     private record State(int hash, boolean wet) {}
@@ -172,6 +190,7 @@ public final class TerraformEngine {
             var biome = region.getBiome(region.getChunkX() * 16 + (col >> 4), region.getChunkZ() * 16 + (col & 15));
             Arrays.fill(biomes, col * 16, col * 16 + 16, mappings.biome(biome.getKey().toString()));
         }
+        codec.biomes(biomes);
         int[] blocks = new int[4096];
         for (int section = 0; section < 24; ++section) {
             int[] liquids = null;
@@ -191,7 +210,7 @@ public final class TerraformEngine {
                     liquids[i] = water;
                 }
             }
-            codec.section(blocks, liquids, biomes);
+            codec.section(blocks, liquids);
         }
         return codec.bytes();
     }

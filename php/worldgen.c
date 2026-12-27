@@ -111,6 +111,6 @@ PHP_MINFO_FUNCTION(worldgen)
 zend_module_entry worldgen_module_entry = {
     STANDARD_MODULE_HEADER,
     "worldgen", worldgen_functions, PHP_MINIT(worldgen), PHP_MSHUTDOWN(worldgen),
-    NULL, NULL, PHP_MINFO(worldgen), "0.1.0", STANDARD_MODULE_PROPERTIES
+    NULL, NULL, PHP_MINFO(worldgen), "0.1.1", STANDARD_MODULE_PROPERTIES
 };
 ZEND_GET_MODULE(worldgen)

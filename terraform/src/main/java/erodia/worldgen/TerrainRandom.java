@@ -2,9 +2,19 @@ package erodia.worldgen;
 
 import java.util.Random;
 
-/** Accessed from the adapted plugin. All calls are serialized by TerraformEngine. */
+/** The adapted plugin must never borrow a simultaneous worker's random stream. */
 public final class TerrainRandom {
-    public static Random current = new Random(0L);
+    private static final ThreadLocal<Random> STREAM = ThreadLocal.withInitial(() -> new Random(0L));
+
+    public static Random current() {
+        return STREAM.get();
+    }
+
+    static Random swap(Random next) {
+        Random previous = current();
+        STREAM.set(next);
+        return previous;
+    }
 
     private TerrainRandom() {}
 }

@@ -10,10 +10,11 @@ import org.terraform.coregen.bukkit.TerraformGenerator;
 import org.terraform.coregen.chunkdata.ITfgChunkData;
 import org.terraform.coregen.populatordata.PopulatorDataAbstract;
 import org.terraform.data.TerraformWorld;
+import org.terraform.utils.blockdata.CommonMat;
 
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.EnumMap;
-import java.util.LinkedHashMap;
 
 /** In-memory, blocks-only region of 5x5 chunks. Not thread-safe. */
 public final class TerrainRegion extends PopulatorDataAbstract {
@@ -23,35 +24,87 @@ public final class TerrainRegion extends PopulatorDataAbstract {
     private static final int MAX_Y = 320;
     private static final int HEIGHT = MAX_Y - MIN_Y;
 
-    // A decorator can write across the chunk boundary. Reuse only pristine terrain
-    // and work on separate copies, so a failed run cannot contaminate later calls.
+    // Each decoration origin reads pristine terrain and records its own writes
+    // partitioned by destination, including branches crossing two chunk borders.
     private record Key(TerraformWorld world, int x, int z) {}
-    private static final LinkedHashMap<Key, BlockData[]> BASE = new LinkedHashMap<>(256, 0.75f, true);
-    private static final int CACHE_LIMIT = 192;
+    private record Patch(int[] offsets, BlockData[] values) {
+        void apply(BlockData[] blocks) {
+            for (int i = 0; i < offsets.length; ++i) blocks[offsets[i]] = values[i];
+        }
+    }
+    private static final GenerationCache<Key, BlockData[]> BASE = new GenerationCache<>(256, TerrainRegion::fill);
+    private static final GenerationCache<Key, Patch[]> DECORATIONS = new GenerationCache<>(512, TerrainRegion::decorate);
 
     private final TerraformWorld world;
     private final int centerX;
     private final int centerZ;
     private final BlockData[][] chunks = new BlockData[SIZE * SIZE][];
+    private final BitSet[] changes = new BitSet[SIZE * SIZE];
     private final EnumMap<Material, BlockData> defaults = new EnumMap<>(Material.class);
-    private int selectedX;
-    private int selectedZ;
 
     TerrainRegion(TerraformWorld world, int centerX, int centerZ) {
         this.world = world;
         this.centerX = centerX;
         this.centerZ = centerZ;
-        select(centerX, centerZ);
     }
 
-    void select(int chunkX, int chunkZ) {
-        selectedX = chunkX;
-        selectedZ = chunkZ;
+    private static int slot(int dx, int dz) {
+        return (dx + RADIUS) * SIZE + dz + RADIUS;
     }
 
-    /** Raw array, XZY order: (x * 16 + z) * 384 + y + 64; null is air. */
-    BlockData[] center() {
-        return chunk(centerX, centerZ);
+    private static BlockData[] fill(Key key) {
+        var region = new TerrainRegion(key.world, key.x, key.z);
+        var base = new BlockData[16 * 16 * HEIGHT];
+        var previous = TerrainRandom.swap(key.world.getHashedRand(781076, key.x, key.z));
+        try {
+            TerraformGenerator.tfgFillChunk(key.world, key.world.getHashedRand(key.x, key.z, 1),
+                key.x, key.z, region.new Data(base));
+        } finally {
+            TerrainRandom.swap(previous);
+        }
+        return base;
+    }
+
+    private static Patch[] decorate(Key key) {
+        // Warm the four chunks sampled by TerraformPopulator's inclusive 17x17
+        // surface loop before entering the plugin's mutable decoration stage.
+        var region = new TerrainRegion(key.world, key.x, key.z);
+        for (int dx = 0; dx <= 1; ++dx) {
+            for (int dz = 0; dz <= 1; ++dz) region.chunk(key.x + dx, key.z + dz);
+        }
+        var previous = TerrainRandom.swap(key.world.getHashedRand(781075, key.x, key.z));
+        try {
+            TerraformEngine.populate(key.world, region);
+        } finally {
+            TerrainRandom.swap(previous);
+        }
+        var patches = new Patch[SIZE * SIZE];
+        for (int i = 0; i < patches.length; ++i) {
+            BitSet changed = region.changes[i];
+            if (changed == null) continue;
+            var offsets = new int[changed.cardinality()];
+            var values = new BlockData[offsets.length];
+            int j = 0;
+            for (int at = changed.nextSetBit(0); at >= 0; at = changed.nextSetBit(at + 1)) {
+                offsets[j] = at;
+                values[j++] = region.chunks[i][at];
+            }
+            patches[i] = new Patch(offsets, values);
+        }
+        return patches;
+    }
+
+    BlockData[] render() {
+        var output = BASE.get(new Key(world, centerX, centerZ)).clone();
+        // Merge in absolute coordinate order even if workers finish in another order.
+        for (int dx = -RADIUS; dx <= RADIUS; ++dx) {
+            for (int dz = -RADIUS; dz <= RADIUS; ++dz) {
+                var patches = DECORATIONS.get(new Key(world, centerX + dx, centerZ + dz));
+                Patch patch = patches[slot(-dx, -dz)];
+                if (patch != null) patch.apply(output);
+            }
+        }
+        return output;
     }
 
     private boolean hasChunk(int chunkX, int chunkZ) {
@@ -59,29 +112,25 @@ public final class TerrainRegion extends PopulatorDataAbstract {
     }
 
     private BlockData[] chunk(int chunkX, int chunkZ) {
-        int slot = (chunkX - centerX + RADIUS) * SIZE + chunkZ - centerZ + RADIUS;
-        BlockData[] blocks = chunks[slot];
+        int i = slot(chunkX - centerX, chunkZ - centerZ);
+        var blocks = chunks[i];
         if (blocks == null) {
-            Key key = new Key(world, chunkX, chunkZ);
-            var base = BASE.get(key);
-            if (base == null) {
-                base = new BlockData[16 * 16 * HEIGHT];
-                // Lazy generation of a neighbour must not advance the decorator's stream.
-                var previous = TerrainRandom.current;
-                try {
-                    TerrainRandom.current = world.getHashedRand(781076, chunkX, chunkZ);
-                    TerraformGenerator.tfgFillChunk(
-                        world, world.getHashedRand(chunkX, chunkZ, 1), chunkX, chunkZ, new Data(base)
-                    );
-                } finally {
-                    TerrainRandom.current = previous;
-                }
-                if (BASE.size() >= CACHE_LIMIT) BASE.pollFirstEntry();
-                BASE.put(key, base);
-            }
-            chunks[slot] = blocks = base.clone();
+            blocks = BASE.get(new Key(world, chunkX, chunkZ));
+            chunks[i] = blocks;
         }
         return blocks;
+    }
+
+    private void write(int x, int y, int z, BlockData value) {
+        int i = slot((x >> 4) - centerX, (z >> 4) - centerZ);
+        if (changes[i] == null) {
+            // A read-only neighbour needs no private copy.
+            chunks[i] = chunk(x >> 4, z >> 4).clone();
+            changes[i] = new BitSet();
+        }
+        int at = index(x & 15, y, z & 15);
+        chunks[i][at] = value;
+        changes[i].set(at);
     }
 
     private static int index(int x, int y, int z) {
@@ -115,14 +164,14 @@ public final class TerrainRegion extends PopulatorDataAbstract {
     @Override
     public void setType(int x, int y, int z, Material type) {
         if (isInBound(x, y, z)) {
-            chunk(x >> 4, z >> 4)[index(x & 15, y, z & 15)] = defaultData(type);
+            write(x, y, z, defaultData(type));
         }
     }
 
     @Override
     public void setBlockData(int x, int y, int z, @NotNull BlockData data) {
         if (isInBound(x, y, z)) {
-            chunk(x >> 4, z >> 4)[index(x & 15, y, z & 15)] = data.clone();
+            write(x, y, z, data.clone());
         }
     }
 
@@ -133,12 +182,12 @@ public final class TerrainRegion extends PopulatorDataAbstract {
 
     @Override
     public int getChunkX() {
-        return selectedX;
+        return centerX;
     }
 
     @Override
     public int getChunkZ() {
-        return selectedZ;
+        return centerZ;
     }
 
     @Override
@@ -167,6 +216,17 @@ public final class TerrainRegion extends PopulatorDataAbstract {
             this.blocks = blocks;
         }
 
+        // TerraformGenerator reuses these default states for every column.
+        // Keep one snapshot per material instead of cloning thousands of
+        // identical mock Bukkit objects. Other inputs may be mutated by callers.
+        private BlockData snapshot(BlockData data) {
+            if (data == CommonMat.STONE || data == CommonMat.DEEPSLATE || data == CommonMat.BEDROCK
+                || data == CommonMat.WATER || data.getMaterial().isAir()) {
+                return defaultData(data.getMaterial());
+            }
+            return data.clone();
+        }
+
         private boolean inChunk(int x, int y, int z) {
             return x >= 0 && x < 16 && z >= 0 && z < 16 && y >= MIN_Y && y < MAX_Y;
         }
@@ -177,7 +237,7 @@ public final class TerrainRegion extends PopulatorDataAbstract {
             int from = Math.max(yMin, MIN_Y);
             int to = Math.min(yMax, MAX_Y);
             if (from >= to) return;
-            var state = data.clone();
+            var state = snapshot(data);
             for (int x = Math.max(xMin, 0); x < Math.min(xMax, 16); x++) {
                 for (int z = Math.max(zMin, 0); z < Math.min(zMax, 16); z++) {
                     Arrays.fill(blocks, index(x, from, z), index(x, to, z), state);
@@ -195,7 +255,7 @@ public final class TerrainRegion extends PopulatorDataAbstract {
         @Override
         public void setBlock(int x, int y, int z, @NotNull BlockData data) {
             if (inChunk(x, y, z)) {
-                blocks[index(x, y, z)] = data.getMaterial().isAir() ? defaultData(data.getMaterial()) : data.clone();
+                blocks[index(x, y, z)] = snapshot(data);
             }
         }
 

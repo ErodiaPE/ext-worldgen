@@ -79,7 +79,7 @@ static void initialize(const char *dir, const char *home)
     snprintf(classpath, sizeof(classpath), "%s%s%s", prefix, dir, jar);
     JavaVMOption options[] = {
         {classpath, NULL}, {"-Xrs", NULL}, {"-Xmx1024m", NULL},
-        {"-Djava.awt.headless=true", NULL}, {"-XX:+UseSerialGC", NULL}
+        {"-Djava.awt.headless=true", NULL}, {"-XX:+UseG1GC", NULL}
     };
     JavaVMInitArgs args = {JNI_VERSION_1_8, sizeof(options) / sizeof(*options), options, JNI_FALSE};
     JNIEnv *env = NULL;

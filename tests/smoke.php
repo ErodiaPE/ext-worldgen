@@ -98,6 +98,16 @@ if(in_array("--terraform", $argv, true)){
 	$file = ini_get("worldgen.terraform_dir") . "/mappings.tsv";
 	check(is_file($file), "set worldgen.terraform_dir: $file not found");
 	$tsv = file_get_contents($file);
+	// This oak grows through the west face of (-12,22). Generate the two
+	// halves independently and check both the branch and its canopy.
+	$east = decode(erodia_worldgen_chunk("terraform", SEED, true, -12, 22));
+	$west = decode(erodia_worldgen_chunk("terraform", SEED, true, -13, 22));
+	foreach([["oak_log", 77, 362], ["oak_leaves", 82, 359]] as [$type, $y, $z]){
+		preg_match_all('/^B\tminecraft:' . $type . '(?:\[.*?\])?\t(\d+)\r?$/m', $tsv, $matches);
+		$hashes = array_map(intval(...), $matches[1]);
+		check(in_array(hashAt($west, -193, $y, $z), $hashes, true), "$type missing west of the boundary");
+		check(in_array(hashAt($east, -192, $y, $z), $hashes, true), "$type missing east of the boundary");
+	}
 	check(preg_match('/^B\tminecraft:spawner\t(\d+)\r?$/m', $tsv, $match) === 1, "no spawner in mappings.tsv");
 	$spawner = (int) $match[1];
 	preg_match_all('/^M\tminecraft:(?:eroded_|wooded_)?badlands\t(\d+)\r?$/m', $tsv, $matches);

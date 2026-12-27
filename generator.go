@@ -109,7 +109,7 @@ func (r *Registry) New(w World) (Generate, error) {
 		return func(x, z int32) []byte {
 			var c nether.Chunk
 			cache.Generate(x, z, &c)
-			return r.encode(0, nether.Height, c.Block, func(x, _, z int) uint32 { return c.Biome(x, z) }, nil)
+			return r.encode(0, nether.Height, c.Block, func(x, _, z int) uint32 { return c.Biome(x, z) }, nil, true)
 		}, nil
 	case "end":
 		cfg := end.Vanilla()
@@ -122,7 +122,7 @@ func (r *Registry) New(w World) (Generate, error) {
 		return func(x, z int32) []byte {
 			var c end.Chunk
 			cache.Generate(x, z, &c)
-			return r.encode(0, end.Height, c.Block, func(x, _, z int) uint32 { return c.Biome(x, z) }, nil)
+			return r.encode(0, end.Height, c.Block, func(x, _, z int) uint32 { return c.Biome(x, z) }, nil, true)
 		}, nil
 	case "overworld":
 		cfg := overworld.Vanilla()
@@ -135,7 +135,7 @@ func (r *Registry) New(w World) (Generate, error) {
 		return func(x, z int32) []byte {
 			var c overworld.Chunk
 			cache.Generate(x, z, &c)
-			return r.encode(overworld.MinY, overworld.MaxY, c.Block, c.Biome, c.Waterlogged)
+			return r.encode(overworld.MinY, overworld.MaxY, c.Block, c.Biome, c.Waterlogged, false)
 		}, nil
 	default:
 		return nil, fmt.Errorf("unknown dimension %q", w.Dimension)
